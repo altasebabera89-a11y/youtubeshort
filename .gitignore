@@ -399,3 +399,11 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Google service-account credentials and generated Shorts
+service_account.json
+youtube_token.json
+google-credentials.json
+credentials.json
+videos/
+*.mp4
