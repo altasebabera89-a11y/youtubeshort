@@ -403,6 +403,8 @@ FodyWeavers.xsd
 # Google service-account credentials and generated Shorts
 service_account.json
 youtube_token.json
+oauth-client*.json
+client_secret*.json
 google-credentials.json
 credentials.json
 videos/
