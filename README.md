@@ -15,6 +15,9 @@ bed is synthesized locally and mixed quietly under the narration.
 If image generation fails with HTTP 429, inspect the Gemini error details in
 the Actions log and check the API key's project/model quota and billing in
 Google AI Studio. Switching fallback models cannot bypass a project-wide quota.
+When an image request is exhausted on the Free Tier, the Google Sheet status
+is set to `Quota Exceeded`. Restore the status to `Scripting` after enabling
+billing or replacing the API key with one from a project that has image quota.
 
 ## GitHub Actions setup
 

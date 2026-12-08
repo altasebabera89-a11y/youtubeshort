@@ -29,6 +29,7 @@ import base64
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -165,17 +166,38 @@ def generate_scene_image(
             parts = [f"HTTP {exc.code}"]
             if error.get("status"):
                 parts.append(str(error["status"]))
-            if error.get("message"):
-                parts.append(str(error["message"]))
-            details = error.get("details")
-            if details:
-                details_text = json.dumps(details, separators=(",", ":"))
-                parts.append(details_text[:1000])
+            message = str(error.get("message", "")).strip()
+            if message:
+                summary = message.split("For more information", 1)[0].strip()
+                parts.append(summary)
+
+            retry_match = re.search(r"Please retry in ([^.]+)", message)
+            if retry_match:
+                parts.append(f"retry in {retry_match.group(1)}")
+
+            quota_limits = []
+            for detail in error.get("details", []):
+                if not isinstance(detail, dict):
+                    continue
+                violations = detail.get("violations", [])
+                for violation in violations:
+                    if not isinstance(violation, dict):
+                        continue
+                    dimensions = violation.get("quotaDimensions", {})
+                    dimensions_model = dimensions.get("model") if isinstance(dimensions, dict) else None
+                    quota_id = violation.get("quotaId", "")
+                    if dimensions_model or "FreeTier" in quota_id:
+                        quota_limits.append(
+                            f"{dimensions_model or 'this model'}: Free Tier limit 0"
+                        )
+
+            if quota_limits:
+                parts.append("; ".join(dict.fromkeys(quota_limits)))
             retry_after = exc.headers.get("Retry-After") if exc.headers else None
             if retry_after:
                 parts.append(f"Retry-After: {retry_after}")
             if exc.code == 429:
-                parts.append("check the Gemini project/model quota and billing")
+                parts.append("enable billing or use a project with image quota")
 
             detail = ": ".join(parts)
             if api_key:
@@ -560,30 +582,36 @@ def stage_generate_and_edit(ss: Any, gemini_key: str) -> int:
         print(f"[Stage 2-3: Generating & Editing] {short_id} ({len(scenes)} scenes)...")
         cal_ws.update_cell(row_idx, 5, "Generating / Filming")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            img_paths = []
-            audio_paths = []
-            scene_durations = []
-            for idx, s in enumerate(scenes):
-                img_prompt = s[5] if len(s) > 5 else ""
-                vo_line = s[7] if len(s) > 7 else ""
-                if not img_prompt.strip() or not vo_line.strip():
-                    raise RuntimeError(
-                        f"{short_id}: storyboard scene {idx + 1} needs an image prompt "
-                        "and a voiceover line so visuals and captions can stay synchronized."
-                    )
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                img_paths = []
+                audio_paths = []
+                scene_durations = []
+                for idx, s in enumerate(scenes):
+                    img_prompt = s[5] if len(s) > 5 else ""
+                    vo_line = s[7] if len(s) > 7 else ""
+                    if not img_prompt.strip() or not vo_line.strip():
+                        raise RuntimeError(
+                            f"{short_id}: storyboard scene {idx + 1} needs an image prompt "
+                            "and a voiceover line so visuals and captions can stay synchronized."
+                        )
 
-                img_path = os.path.join(tmp, f"scene_{idx}.png")
-                generate_scene_image(img_prompt, vo_line, idx + 1, img_path, gemini_key)
-                img_paths.append(img_path)
-                audio_path = os.path.join(tmp, f"voiceover_{idx}.mp3")
-                scene_durations.append(generate_voiceover(vo_line.strip(), audio_path))
-                audio_paths.append(audio_path)
+                    img_path = os.path.join(tmp, f"scene_{idx}.png")
+                    generate_scene_image(img_prompt, vo_line, idx + 1, img_path, gemini_key)
+                    img_paths.append(img_path)
+                    audio_path = os.path.join(tmp, f"voiceover_{idx}.mp3")
+                    scene_durations.append(generate_voiceover(vo_line.strip(), audio_path))
+                    audio_paths.append(audio_path)
 
-            cal_ws.update_cell(row_idx, 5, "Editing")
-            final_dur = assemble_short_video(
-                img_paths, audio_paths, scene_durations, out_mp4
-            )
+                cal_ws.update_cell(row_idx, 5, "Editing")
+                final_dur = assemble_short_video(
+                    img_paths, audio_paths, scene_durations, out_mp4
+                )
+        except RuntimeError as exc:
+            failure_text = str(exc).lower()
+            if "resource_exhausted" in failure_text or "free tier" in failure_text:
+                cal_ws.update_cell(row_idx, 5, "Quota Exceeded")
+            raise
 
         cal_ws.update_cell(row_idx, 5, "Scheduled")
         count += 1
@@ -679,9 +707,14 @@ def main() -> int:
     gc = gspread.service_account(filename=sa_file)
     ss = gc.open_by_key(CALENDAR_SHEET_ID)
 
-    scripted = stage_script_ideas(ss, gemini_key)
-    edited = stage_generate_and_edit(ss, gemini_key)
-    published = stage_publish_videos(ss, token_file, privacy)
+    try:
+        scripted = stage_script_ideas(ss, gemini_key)
+        edited = stage_generate_and_edit(ss, gemini_key)
+        published = stage_publish_videos(ss, token_file, privacy)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
     print(f"Pipeline done: {scripted} scripted, {edited} generated/edited, {published} published.")
     return 0
 
