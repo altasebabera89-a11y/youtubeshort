@@ -50,7 +50,7 @@ GEMINI_TEXT_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 GEMINI_IMAGE_MODELS = [
     "gemini-nano-banana-2.1",
     "gemini-3.1-flash-image",
-    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-lite-image",
 ]
 
 STORYBOARD_HEADERS = [
@@ -154,18 +154,54 @@ def generate_scene_image(
                 url, data=payload, headers={"Content-Type": "application/json"}, method="POST"
             )
             with urllib.request.urlopen(req, timeout=45) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            for part in body.get("candidates", [{}])[0].get("content", {}).get("parts", []):
-                inline = part.get("inlineData") or part.get("inline_data")
-                if inline and inline.get("data"):
-                    with open(out_path, "wb") as f:
-                        f.write(base64.b64decode(inline["data"]))
-                    overlay_shorts_caption(out_path, caption)
-                    return
-            failures.append(f"{model}: response contained no image data")
-        except Exception as exc:
+                response_body = resp.read()
+        except urllib.error.HTTPError as exc:
+            response_text = exc.read().decode("utf-8", errors="replace")
+            try:
+                error = json.loads(response_text).get("error", {})
+            except json.JSONDecodeError:
+                error = {}
+
+            parts = [f"HTTP {exc.code}"]
+            if error.get("status"):
+                parts.append(str(error["status"]))
+            if error.get("message"):
+                parts.append(str(error["message"]))
+            details = error.get("details")
+            if details:
+                details_text = json.dumps(details, separators=(",", ":"))
+                parts.append(details_text[:1000])
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            if retry_after:
+                parts.append(f"Retry-After: {retry_after}")
+            if exc.code == 429:
+                parts.append("check the Gemini project/model quota and billing")
+
+            detail = ": ".join(parts)
+            if api_key:
+                detail = detail.replace(api_key, "[REDACTED]")
+            print(f"  [Image {model} skipped] {detail}")
+            failures.append(f"{model}: {detail}")
+            continue
+        except (urllib.error.URLError, TimeoutError) as exc:
             print(f"  [Image {model} skipped] {exc}")
             failures.append(f"{model}: {exc}")
+            continue
+
+        try:
+            body = json.loads(response_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            failures.append(f"{model}: invalid JSON response: {exc}")
+            continue
+
+        for part in body.get("candidates", [{}])[0].get("content", {}).get("parts", []):
+            inline = part.get("inlineData") or part.get("inline_data")
+            if inline and inline.get("data"):
+                with open(out_path, "wb") as f:
+                    f.write(base64.b64decode(inline["data"]))
+                overlay_shorts_caption(out_path, caption)
+                return
+        failures.append(f"{model}: response contained no image data")
 
     details = "; ".join(failures) or "No image provider is available."
     raise RuntimeError(

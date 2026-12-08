@@ -12,6 +12,10 @@ caption and clip duration follow that scene's generated voiceover, so the video
 does not add silence to reach a fixed minimum length. An original ambient music
 bed is synthesized locally and mixed quietly under the narration.
 
+If image generation fails with HTTP 429, inspect the Gemini error details in
+the Actions log and check the API key's project/model quota and billing in
+Google AI Studio. Switching fallback models cannot bypass a project-wide quota.
+
 ## GitHub Actions setup
 
 Add these repository secrets under **Settings > Secrets and variables > Actions**:
