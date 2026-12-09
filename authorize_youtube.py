@@ -36,10 +36,19 @@ def main() -> int:
         str(args.client_secrets),
         scopes=SCOPES,
     )
-    credentials = flow.run_local_server(port=0)
+    credentials = flow.run_local_server(port=0, access_type="offline", prompt="consent")
+    if not credentials.refresh_token:
+        raise RuntimeError(
+            "Google did not return a refresh token. Revoke this app's access from "
+            "your Google Account security settings, then run this script again."
+        )
+
     args.output.write_text(credentials.to_json(), encoding="utf-8")
     print(f"Authorized YouTube upload credentials saved to {args.output}")
-    print("Add the contents of this file to the YOUTUBE_TOKEN_JSON GitHub secret.")
+    print(
+        "Replace the YOUTUBE_TOKEN_JSON GitHub secret with the complete contents "
+        "of this file."
+    )
     return 0
 
 

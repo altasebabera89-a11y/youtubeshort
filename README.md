@@ -56,6 +56,7 @@ from the channel owner.
 6. Sign in with the YouTube channel owner's Google account and approve upload
    access.
 7. Open the generated `youtube_token.json`, copy its complete JSON contents,
-   and save them as the `YOUTUBE_TOKEN_JSON` repository secret.
+   and replace the `YOUTUBE_TOKEN_JSON` repository secret with that complete
+   content. Do not paste the downloaded OAuth client JSON into this secret.
 
 The service-account JSON must remain separate from the YouTube OAuth token.

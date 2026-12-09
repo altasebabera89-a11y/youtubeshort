@@ -65,6 +65,10 @@ jobs:
               print(f"GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON: {exc}", file=sys.stderr)
               sys.exit(1)
 
+          if not isinstance(service_account, dict):
+              print("GOOGLE_SERVICE_ACCOUNT_JSON must contain a JSON object.", file=sys.stderr)
+              sys.exit(1)
+
           required_fields = {"client_email", "private_key", "token_uri"}
           missing_fields = sorted(required_fields - service_account.keys())
           if missing_fields:
@@ -74,6 +78,40 @@ jobs:
                   file=sys.stderr,
               )
               sys.exit(1)
+
+          token_path = "youtube_token.json"
+          if os.path.exists(token_path):
+              try:
+                  with open(token_path, "r", encoding="utf-8") as handle:
+                      youtube_token = json.load(handle)
+              except json.JSONDecodeError:
+                  print(
+                      "YOUTUBE_TOKEN_JSON is not valid JSON. Replace it with the "
+                      "complete contents of youtube_token.json.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+              if not isinstance(youtube_token, dict):
+                  print(
+                      "YOUTUBE_TOKEN_JSON must contain an authorized-user JSON object.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+              token_fields = {"client_id", "client_secret", "refresh_token"}
+              missing_token_fields = sorted(token_fields - youtube_token.keys())
+              if missing_token_fields:
+                  print(
+                      "YOUTUBE_TOKEN_JSON is not an authorized-user token "
+                      "(missing: "
+                      + ", ".join(missing_token_fields)
+                      + "). Run authorize_youtube.py and replace the secret with "
+                      "the complete generated youtube_token.json; do not use the "
+                      "OAuth client download.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
 
           print("Required credentials are configured.")
           PY

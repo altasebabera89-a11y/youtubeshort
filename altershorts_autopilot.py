@@ -637,9 +637,23 @@ def stage_publish_videos(ss: Any, token_path: str, privacy: str) -> int:
     if len(rows) < 2:
         return 0
 
-    creds = Credentials.from_authorized_user_file(
-        token_path, ["https://www.googleapis.com/auth/youtube.upload"]
-    )
+    try:
+        creds = Credentials.from_authorized_user_file(
+            token_path, ["https://www.googleapis.com/auth/youtube.upload"]
+        )
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            "YOUTUBE_TOKEN_JSON is not a valid authorized-user token. Replace the "
+            "GitHub secret with the complete contents of the generated "
+            "youtube_token.json; do not use the downloaded OAuth client JSON."
+        ) from exc
+
+    if not creds.refresh_token:
+        raise RuntimeError(
+            "YOUTUBE_TOKEN_JSON has no refresh_token. Re-run authorize_youtube.py "
+            "with the OAuth desktop-client JSON, then replace the GitHub secret."
+        )
+
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
         with open(token_path, "w", encoding="utf-8") as f:
